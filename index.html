@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Personal AI Assistant</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; }
+        .chat-box { height: 60vh; overflow-y: auto; scrollbar-width: thin; }
+        .typing-indicator::after { content: '...'; animation: typing 1s infinite; }
+        @keyframes typing { 0% { content: '.'; } 50% { content: '..'; } 100% { content: '...'; } }
+    </style>
+</head>
+<body class="bg-slate-900 text-white flex items-center justify-center h-screen">
+
+    <div class="w-full max-w-3xl bg-slate-800 rounded-xl shadow-2xl overflow-hidden flex flex-col h-[90vh]">
+        
+        <div class="bg-blue-600 p-4 flex justify-between items-center shadow-md">
+            <h1 class="text-xl font-bold flex items-center gap-2">
+                🤖 Study Buddy AI
+            </h1>
+            <input type="password" id="apiKey" placeholder="Enter Gemini API Key here" 
+                   class="bg-blue-800 text-sm text-white px-3 py-1 rounded outline-none border border-blue-500 placeholder-blue-300 w-1/3">
+        </div>
+
+        <div id="chatHistory" class="chat-box p-4 space-y-4 flex-1 bg-slate-800">
+            <div class="bg-slate-700 p-3 rounded-lg max-w-[80%]">
+                👋 Hello! Main aapka AI assistant hoon. <br>
+                1. Mujhe koi photo dikhayein. <br>
+                2. Notes banwane ke liye topic batayein. <br>
+                3. Mic button daba kar baat karein.
+            </div>
+        </div>
+
+        <div id="imagePreviewContainer" class="hidden px-4 py-2 bg-slate-900 border-t border-slate-700 flex items-center gap-2">
+            <img id="imagePreview" src="" alt="Preview" class="h-16 w-16 object-cover rounded border border-gray-500">
+            <button onclick="clearImage()" class="text-red-400 text-sm hover:underline">Hatao (Remove)</button>
+        </div>
+
+        <div class="p-4 bg-slate-900 border-t border-slate-700">
+            <div class="flex items-center gap-2">
+                
+                <label class="cursor-pointer bg-slate-700 p-3 rounded-full hover:bg-slate-600 transition">
+                    <input type="file" id="imageInput" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
+                    📷
+                </label>
+
+                <input type="text" id="userInput" placeholder="Yahan likhein ya mic se bolein..." 
+                       class="flex-1 bg-slate-800 text-white border border-slate-600 rounded-full px-4 py-3 focus:outline-none focus:border-blue-500">
+                
+                <button id="micBtn" onclick="toggleVoice()" class="bg-slate-700 p-3 rounded-full hover:bg-slate-600 transition relative">
+                    🎤
+                    <span id="listeningIndicator" class="absolute top-0 right-0 h-3 w-3 bg-red-500 rounded-full hidden animate-ping"></span>
+                </button>
+
+                <button onclick="sendMessage()" class="bg-blue-600 p-3 rounded-full hover:bg-blue-500 transition shadow-lg">
+                    🚀
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let base64Image = null;
+        let isListening = false;
+        
+        // --- 1. Voice Recognition Logic ---
+        const recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+        recognition.lang = 'hi-IN'; // Hindi/English India
+        recognition.continuous = false;
+
+        recognition.onresult = (event) => {
+            const transcript = event.results[0][0].transcript;
+            document.getElementById('userInput').value = transcript;
+            document.getElementById('listeningIndicator').classList.add('hidden');
+            // Auto send agar voice se input aaya
+            sendMessage();
+        };
+
+        recognition.onend = () => {
+            document.getElementById('listeningIndicator').classList.add('hidden');
+            isListening = false;
+        };
+
+        function toggleVoice() {
+            if (isListening) {
+                recognition.stop();
+            } else {
+                recognition.start();
+                document.getElementById('listeningIndicator').classList.remove('hidden');
+                isListening = true;
+            }
+        }
+
+        // --- 2. Text to Speech (AI ki awaaz) ---
+        function speakText(text) {
+            // Markdown symbols hata kar sirf text bolne ke liye clean karein
+            const cleanText = text.replace(/[*#_`]/g, ''); 
+            const utterance = new SpeechSynthesisUtterance(cleanText);
+            utterance.lang = 'hi-IN';
+            utterance.rate = 1; 
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // --- 3. Image Handling ---
+        function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    base64Image = e.target.result.split(',')[1]; // Sirf base64 string chahiye
+                    const preview = document.getElementById('imagePreview');
+                    preview.src = e.target.result;
+                    document.getElementById('imagePreviewContainer').classList.remove('hidden');
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function clearImage() {
+            base64Image = null;
+            document.getElementById('imageInput').value = '';
+            document.getElementById('imagePreviewContainer').classList.add('hidden');
+        }
+
+        // --- 4. Main Logic & Gemini API Call ---
+        async function sendMessage() {
+            const inputField = document.getElementById('userInput');
+            const userText = inputField.value.trim();
+            const apiKey = document.getElementById('apiKey').value;
+            const chatHistory = document.getElementById('chatHistory');
+
+            if (!apiKey) {
+                alert("Please enter your Gemini API Key first!");
+                return;
+            }
+            if (!userText && !base64Image) return;
+
+            // User ka message dikhayein
+            const userDiv = document.createElement('div');
+            userDiv.className = "bg-blue-600 p-3 rounded-lg max-w-[80%] ml-auto text-white";
+            userDiv.innerText = userText;
+            if(base64Image) {
+                userDiv.innerHTML += `<br><span class="text-xs text-blue-200">[Image Uploaded]</span>`;
+            }
+            chatHistory.appendChild(userDiv);
+            
+            // Clear input
+            inputField.value = '';
+
+            // AI Loading state
+            const loadingDiv = document.createElement('div');
+            loadingDiv.className = "bg-slate-700 p-3 rounded-lg max-w-[80%] text-gray-300 typing-indicator";
+            loadingDiv.innerText = "Soch raha hoon";
+            chatHistory.appendChild(loadingDiv);
+            chatHistory.scrollTop = chatHistory.scrollHeight;
+
+            try {
+                // API Request Body construction
+                const parts = [{ text: userText }];
+                if (base64Image) {
+                    parts.push({
+                        inline_data: {
+                            mime_type: "image/jpeg",
+                            data: base64Image
+                        }
+                    });
+                }
+
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        contents: [{ parts: parts }]
+                    })
+                });
+
+                const data = await response.json();
+                
+                // Remove Loading
+                chatHistory.removeChild(loadingDiv);
+
+                if (data.candidates && data.candidates[0].content) {
+                    const aiText = data.candidates[0].content.parts[0].text;
+                    
+                    // Render AI Response (Markdown + Speech)
+                    const aiDiv = document.createElement('div');
+                    aiDiv.className = "bg-slate-700 p-3 rounded-lg max-w-[80%] prose prose-invert"; // Prose class for markdown styling
+                    aiDiv.innerHTML = marked.parse(aiText); // Convert markdown to HTML
+                    chatHistory.appendChild(aiDiv);
+                    
+                    // Bol kar sunaye
+                    speakText(aiText);
+                    
+                    // Image clear karein processing ke baad
+                    clearImage();
+                } else {
+                    throw new Error("No response from AI");
+                }
+
+            } catch (error) {
+                chatHistory.removeChild(loadingDiv);
+                const errorDiv = document.createElement('div');
+                errorDiv.className = "bg-red-900/50 p-3 rounded-lg text-red-200";
+                errorDiv.innerText = "Error: " + error.message;
+                chatHistory.appendChild(errorDiv);
+            }
+            
+            chatHistory.scrollTop = chatHistory.scrollHeight;
+        }
+        
+        // Enter key se send karne ke liye
+        document.getElementById('userInput').addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') sendMessage();
+        });
+
+    </script>
+</body>
+</html>
